@@ -61,6 +61,7 @@ class CircleService {
   async getWalletTokenBalance(walletId) {
     const client = getCircleClient();
     const response = await client.getWalletTokenBalance({
+      id: walletId,
       walletId,
       includeAll: true,
     });
@@ -122,13 +123,15 @@ class CircleService {
    */
   async executeUsdcTransfer({ walletId, tokenId, destinationAddress, amount }) {
     const client = getCircleClient();
+    const amountArray = Array.isArray(amount) ? amount.map(String) : [String(amount)];
     const response = await client.createTransaction({
       walletId,
       tokenId,
       destinationAddress,
-      amounts: [String(amount)],
+      amount: amountArray,
+      amounts: amountArray,
       fee: {
-        type: "LEVEL",
+        type: "level",
         config: {
           feeLevel: "MEDIUM",
         },

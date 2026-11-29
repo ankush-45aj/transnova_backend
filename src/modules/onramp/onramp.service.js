@@ -18,7 +18,8 @@ const webhookStatus = {
 
 class OnrampService {
   async createWidgetOrder({ userId, walletId, fiatCurrency, fiatAmount, userIp, remittanceId }) {
-    if (!net.isIP(userIp)) {
+    const clientIp = (userIp && net.isIP(userIp)) ? userIp : (process.env.NODE_ENV !== "production" ? "127.0.0.1" : userIp);
+    if (!net.isIP(clientIp)) {
       const error = new Error("A valid client IP address is required to start a Transak session.");
       error.statusCode = 400;
       throw error;
@@ -88,7 +89,7 @@ class OnrampService {
 
     try {
       const widgetUrl = await transakService.createWidgetUrl({
-        userIp,
+        userIp: clientIp,
         walletAddress,
         fiatCurrency,
         fiatAmount,
