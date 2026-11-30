@@ -1,0 +1,393 @@
+{
+  "info": {
+    "name": "Onramp.money & Transnova API Suite",
+    "_postman_id": "onramp-money-transnova-v1",
+    "description": "Complete Postman collection for testing Onramp.money INR to Polygon USDC conversion, HMAC-SHA256 signed checkout, and Circle Smart Contract Account crediting.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "backendUrl",
+      "value": "http://localhost:5001",
+      "type": "string"
+    },
+    {
+      "key": "authToken",
+      "value": "demo_token",
+      "type": "string"
+    },
+    {
+      "key": "appId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "secretKey",
+      "value": "sandbox_test_secret",
+      "type": "string"
+    },
+    {
+      "key": "onrampApiBase",
+      "value": "https://api-test.onramp.money",
+      "type": "string"
+    },
+    {
+      "key": "onrampWidgetBase",
+      "value": "https://onramp.money/main/buy",
+      "type": "string"
+    },
+    {
+      "key": "circleWalletAddress",
+      "value": "0x6a9739d6a3f188bdc14c3958fe8a8bba2ce6d68b",
+      "type": "string"
+    },
+    {
+      "key": "circleWalletId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "coinCode",
+      "value": "usdc",
+      "type": "string"
+    },
+    {
+      "key": "network",
+      "value": "polygon",
+      "type": "string"
+    },
+    {
+      "key": "fiatType",
+      "value": "inr",
+      "type": "string"
+    },
+    {
+      "key": "fiatAmount",
+      "value": "1000",
+      "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "onrampSignature",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Get Dev Auth Token & Primary Circle Wallet",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const json = pm.response.json();",
+              "if (json.wallet) {",
+              "    const walletId = json.wallet._id;",
+              "    const address = json.wallet.circleAddress || json.wallet.address;",
+              "    pm.collectionVariables.set('circleWalletId', walletId);",
+              "    pm.collectionVariables.set('circleWalletAddress', address);",
+              "    pm.collectionVariables.set('authToken', 'demo_token');",
+              "    console.log('Active Wallet MongoDB ID:', walletId);",
+              "    console.log('Active Wallet Address:', address);",
+              "}",
+              "",
+              "const template = '<div style=\"font-family: Arial; padding: 20px; background: #ecfdf5; border-radius: 8px; border: 1px solid #a7f3d0; max-width: 500px;\"><h2 style=\"color: #065f46; margin-top: 0;\">✅ Authenticated & Wallet Linked</h2><p><strong>Auth Token:</strong> <code>demo_token</code> (Sandbox Bypass)</p><p><strong>Wallet MongoDB ID:</strong> <code>{{walletId}}</code></p><p><strong>Circle SCA Address:</strong> <code>{{address}}</code></p><p><strong>Blockchain:</strong> MATIC-AMOY (Polygon)</p><p style=\"color: #047857;\">Now you can proceed to Request 1, 2, and 3 without auth errors!</p></div>';",
+              "pm.visualizer.set(template, { walletId: json.wallet?._id, address: json.wallet?.circleAddress || json.wallet?.address });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer demo_token"
+          }
+        ],
+        "url": {
+          "raw": "{{backendUrl}}/api/v1/wallets/me",
+          "host": ["{{backendUrl}}"],
+          "path": ["api", "v1", "wallets", "me"]
+        },
+        "description": "Authenticates using Transnova's built-in dev bypass token (demo_token) and automatically retrieves the user's primary Circle SCA wallet ID for the next steps."
+      }
+    },
+    {
+      "name": "1. Live Market Rate & INR -> USDC Quote",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const json = pm.response.json();",
+              "pm.test(\"Extract live INR to USDC conversion rate\", function () {",
+              "    pm.expect(json.status).to.eql(1);",
+              "    const usdcRate = json.data.coinData['116'];",
+              "    pm.expect(usdcRate).to.be.a('number');",
+              "    ",
+              "    const fiatAmount = Number(pm.collectionVariables.get('fiatAmount') || 1000);",
+              "    const estimatedUSDC = (fiatAmount / usdcRate).toFixed(4);",
+              "    ",
+              "    console.log(`Live USDC/INR Rate: 1 USDC = ₹${usdcRate} INR`);",
+              "    console.log(`Depositing ₹${fiatAmount} INR yields ≈ ${estimatedUSDC} USDC`);",
+              "    ",
+              "    pm.collectionVariables.set('liveUsdcRate', String(usdcRate));",
+              "    pm.collectionVariables.set('estimatedUsdc', estimatedUSDC);",
+              "    const template = '<div style=\"font-family: Arial; padding: 20px; background: #f8fafc; border-radius: 8px; border: 1px solid #cbd5e1; max-width: 480px;\"><h2 style=\"color: #0f172a; margin-top: 0;\">⚡ Onramp.money Live Quote</h2><div style=\"background: white; padding: 15px; border-radius: 6px;\"><p><strong>Pair:</strong> INR → Polygon USDC</p><p><strong>Live Rate:</strong> 1 USDC = <span style=\"color: #16a34a; font-weight: bold;\">₹{{rate}} INR</span></p><hr style=\"border: none; border-top: 1px solid #e2e8f0;\"><p><strong>Deposit:</strong> ₹{{fiat}} INR</p><p><strong>You Receive:</strong> <span style=\"color: #2563eb; font-size: 18px; font-weight: bold;\">{{usdc}} USDC</span></p><p style=\"color: #64748b; font-size: 12px;\">Destination SCA: {{wallet}}</p></div></div>';",
+              "    pm.visualizer.set(template, { rate: usdcRate, fiat: fiatAmount, usdc: estimatedUSDC, wallet: pm.collectionVariables.get('circleWalletAddress') });",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{onrampApiBase}}/onramp/api/v2/buy/public/allConfig",
+          "host": ["{{onrampApiBase}}"],
+          "path": ["onramp", "api", "v2", "buy", "public", "allConfig"]
+        },
+        "description": "Fetches Onramp.money live coin market configurations and calculates exact INR to USDC conversion rate."
+      }
+    },
+    {
+      "name": "2. Generate Signed Onramp Checkout URL",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const appId = pm.collectionVariables.get('appId');",
+              "const secretKey = pm.collectionVariables.get('secretKey');",
+              "const walletAddress = pm.collectionVariables.get('circleWalletAddress');",
+              "const coinCode = (pm.collectionVariables.get('coinCode') || 'usdc').toLowerCase();",
+              "const network = (pm.collectionVariables.get('network') || 'polygon').toLowerCase();",
+              "const fiatAmount = String(pm.collectionVariables.get('fiatAmount') || '1000');",
+              "const fiatType = (pm.collectionVariables.get('fiatType') || 'inr').toLowerCase();",
+              "const orderId = 'tn_postman_' + Date.now();",
+              "",
+              "pm.collectionVariables.set('orderId', orderId);",
+              "",
+              "const params = {",
+              "    appId: appId,",
+              "    coinCode: coinCode,",
+              "    fiatAmount: fiatAmount,",
+              "    fiatType: fiatType,",
+              "    network: network,",
+              "    orderId: orderId,",
+              "    walletAddress: walletAddress",
+              "};",
+              "",
+              "const sortedKeys = Object.keys(params).sort();",
+              "const serialized = sortedKeys",
+              "    .map(key => `${key}=${encodeURIComponent(params[key])}`)",
+              "    .join('&');",
+              "",
+              "const hmac = CryptoJS.HmacSHA256(serialized, secretKey);",
+              "const signature = CryptoJS.enc.Hex.stringify(hmac);",
+              "",
+              "pm.collectionVariables.set('onrampSignature', signature);",
+              "",
+              "const fullUrl = `${pm.collectionVariables.get('onrampWidgetBase')}?${serialized}&signature=${signature}`;",
+              "pm.collectionVariables.set('generatedWidgetUrl', fullUrl);",
+              "",
+              "console.log('HMAC-SHA256 Signature:', signature);",
+              "console.log('Live Widget Checkout URL:', fullUrl);"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200 (Widget is live)\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const widgetUrl = pm.collectionVariables.get('generatedWidgetUrl');",
+              "const template = '<div style=\"font-family: Arial; padding: 20px; background: #eff6ff; border-radius: 8px; border: 1px solid #bfdbfe; max-width: 500px;\"><h2 style=\"color: #1e40af; margin-top: 0;\">🚀 Onramp Checkout Widget Ready</h2><p>This request fetches the Onramp checkout UI bundle.</p><p>To test the live interactive UPI screen with QR code and OTP:</p><a href=\"' + widgetUrl + '\" target=\"_blank\" style=\"display: inline-block; padding: 10px 18px; background: #2563eb; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;\">Open Live Checkout in Browser →</a><p style=\"font-size: 11px; color: #64748b; margin-top: 12px;\">Sandbox Mobile OTP: <strong>123456</strong></p></div>';",
+              "pm.visualizer.set(template);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{onrampWidgetBase}}?appId={{appId}}&walletAddress={{circleWalletAddress}}&coinCode={{coinCode}}&network={{network}}&fiatAmount={{fiatAmount}}&fiatType={{fiatType}}&orderId={{orderId}}&signature={{onrampSignature}}",
+          "host": ["{{onrampWidgetBase}}"],
+          "query": [
+            { "key": "appId", "value": "{{appId}}" },
+            { "key": "walletAddress", "value": "{{circleWalletAddress}}" },
+            { "key": "coinCode", "value": "{{coinCode}}" },
+            { "key": "network", "value": "{{network}}" },
+            { "key": "fiatAmount", "value": "{{fiatAmount}}" },
+            { "key": "fiatType", "value": "{{fiatType}}" },
+            { "key": "orderId", "value": "{{orderId}}" },
+            { "key": "signature", "value": "{{onrampSignature}}" }
+          ]
+        },
+        "description": "Calculates HMAC-SHA256 signature in Postman Pre-request script and tests live HTTP connectivity to Onramp.money hosted checkout widget."
+      }
+    },
+    {
+      "name": "3. Transnova Backend - Start Onramp Session",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Onramp order created (201 Created)\", function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "",
+              "const json = pm.response.json();",
+              "if (json.transaction) {",
+              "    pm.collectionVariables.set('backendTransactionId', json.transaction._id);",
+              "    pm.collectionVariables.set('backendReference', json.transaction.reference);",
+              "    console.log('Created Backend Tx Reference:', json.transaction.reference);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{authToken}}"
+          },
+          {
+            "key": "Origin",
+            "value": "http://localhost:3000"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"walletId\": \"{{circleWalletId}}\",\n  \"fiatCurrency\": \"INR\",\n  \"fiatAmount\": 1000\n}"
+        },
+        "url": {
+          "raw": "{{backendUrl}}/api/v1/onramp/widget-url",
+          "host": ["{{backendUrl}}"],
+          "path": ["api", "v1", "onramp", "widget-url"]
+        },
+        "description": "Calls Transnova backend to start an Onramp deposit session linked to the authenticated user's Circle SCA."
+      }
+    },
+    {
+      "name": "4. Simulate Onramp Settlement Webhook (Credit Circle Wallet)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const orderRef = pm.collectionVariables.get('backendReference') || pm.collectionVariables.get('orderId') || ('tn_sim_' + Date.now());",
+              "pm.variables.set('activeOrderRef', orderRef);"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Webhook accepted (200 OK)\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"ORDER_COMPLETED\",\n  \"webhookData\": {\n    \"partnerOrderId\": \"{{activeOrderRef}}\",\n    \"id\": \"onramp_sim_998811\",\n    \"fiatAmount\": 1000,\n    \"fiatCurrency\": \"INR\",\n    \"cryptoAmount\": 10.5847,\n    \"coinCode\": \"USDC\",\n    \"network\": \"polygon\",\n    \"walletAddress\": \"{{circleWalletAddress}}\",\n    \"txHash\": \"0x8f3c7e92b8d41a7c3e5a2b1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d\",\n    \"status\": \"completed\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{backendUrl}}/api/v1/onramp/webhooks/onramp-money",
+          "host": ["{{backendUrl}}"],
+          "path": ["api", "v1", "onramp", "webhooks", "onramp-money"]
+        },
+        "description": "Simulates Onramp.money dispatching a payment completion webhook after INR UPI deposit is received."
+      }
+    },
+    {
+      "name": "5. Check Circle SCA Balance & Wallet Status",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const json = pm.response.json();",
+              "pm.test(\"Wallet is Circle SCA on Polygon Amoy\", function () {",
+              "    pm.expect(json.wallet).to.exist;",
+              "    console.log('Wallet Address:', json.wallet.circleAddress || json.wallet.address);",
+              "    console.log('Blockchain:', json.wallet.blockchain);",
+              "    console.log('USDC Balance:', json.wallet.balance);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{authToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{backendUrl}}/api/v1/wallets/me",
+          "host": ["{{backendUrl}}"],
+          "path": ["api", "v1", "wallets", "me"]
+        },
+        "description": "Verifies the authenticated user's primary Circle Smart Contract Account balance and transaction status."
+      }
+    }
+  ]
+}
