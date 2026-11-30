@@ -92,4 +92,13 @@ router.post("/webhooks/transak", async (request, response, next) => {
   }
 });
 
+router.post("/webhooks/onramp-money", async (request, response, next) => {
+  try {
+    const result = await onrampService.processOnrampMoneyWebhook(request.body, request.headers);
+    return response.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 module.exports = router;
