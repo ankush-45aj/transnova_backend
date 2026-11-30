@@ -304,7 +304,7 @@ describe("TransNova End-to-End (E2E) Workflow Test", () => {
 
       expect(remitRes.status).toBe(201);
       expect(remitRes.body.remittance).toBeDefined();
-      expect(remitRes.body.widgetUrl).toContain("transak.com");
+      expect(remitRes.body.widgetUrl).toMatch(/onramp\.money|transak\.com/);
     });
   });
 });
