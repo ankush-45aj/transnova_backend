@@ -111,7 +111,7 @@ class RemittanceService {
     });
 
     try {
-      // Create Transak session locked to this remittance
+      // Create on-ramp session locked to this remittance (provider determined by ONRAMP_PROVIDER env)
       const onrampResult = await onrampService.createWidgetOrder({
         userId,
         walletId: wallet._id,
@@ -157,7 +157,11 @@ class RemittanceService {
           timeline: {
             stage: "onramp",
             status: "completed",
-            details: { usdcReceived: String(onrampTransaction.usdcAmount || onrampTransaction.amount), transakOrderId: onrampTransaction.transakOrderId },
+            details: {
+            usdcReceived: String(onrampTransaction.usdcAmount || onrampTransaction.amount),
+            orderId: onrampTransaction.onrampOrderId || onrampTransaction.transakOrderId,
+            provider: onrampTransaction.provider,
+          },
           },
         },
       },
