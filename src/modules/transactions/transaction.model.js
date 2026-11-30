@@ -32,6 +32,8 @@ const transactionSchema = new mongoose.Schema(
     crossmintStatus: { type: String },
     transakOrderId: { type: String, sparse: true, index: true },
     transakStatus: { type: String },
+    onrampOrderId: { type: String, sparse: true, index: true },
+    onrampStatus: { type: String },
     error: { type: mongoose.Schema.Types.Mixed },
     metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
