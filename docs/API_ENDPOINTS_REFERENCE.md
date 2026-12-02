@@ -299,6 +299,7 @@ Authorization: Bearer <TOKEN>
     "destinationCurrency": "USDC",
     "amount": "11.24",
     "onrampOrderId": "ORD_1701234567890",
+    "onrampPaymentStatus": "successful",
     "updatedAt": "2026-11-29T10:05:00.000Z"
   }
 }

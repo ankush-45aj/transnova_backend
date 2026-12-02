@@ -2,11 +2,13 @@ const environment = require("../../config/environment");
 const Transaction = require("../transactions/transaction.model");
 const Wallet = require("../wallets/wallet.model");
 const transakService = require("../../integrations/transak/transak.service");
+const onrampMoneyService = require("../../integrations/onramp-money/onramp-money.service");
 const onrampService = require("./onramp.service");
 
 jest.mock("../transactions/transaction.model");
 jest.mock("../wallets/wallet.model");
 jest.mock("../../integrations/transak/transak.service");
+jest.mock("../../integrations/onramp-money/onramp-money.service");
 
 describe("OnrampService", () => {
   const originalConfig = {
@@ -148,5 +150,124 @@ describe("OnrampService", () => {
 
     expect(transaction.status).toBe("completed");
     expect(transaction.save).not.toHaveBeenCalled();
+  });
+
+  test("requires a valid Onramp.money signature before looking up an order", async () => {
+    onrampMoneyService.verifyWebhook.mockReturnValue(false);
+
+    await expect(onrampService.processOnrampMoneyWebhook({
+      eventId: "ORDER_COMPLETED",
+      webhookData: { partnerOrderId: "tn_onramp_test" },
+    }, {})).rejects.toMatchObject({ statusCode: 401 });
+
+    expect(Transaction.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(Transaction.findOne).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["ORDER_COMPLETED", "successful", "completed"],
+    ["ORDER_FAILED", "failed", "failed"],
+    ["ORDER_CANCELLED", "cancelled", "cancelled"],
+  ])("maps Onramp.money %s to the persisted payment and transaction statuses", async (eventId, paymentStatus, transactionStatus) => {
+    const transaction = { status: transactionStatus, remittanceId: null };
+    const body = {
+      eventId,
+      webhookData: {
+        partnerOrderId: "tn_onramp_test",
+        id: "provider-order-id",
+        fiatAmount: 1000,
+        cryptoAmount: 10.5,
+      },
+    };
+    onrampMoneyService.verifyWebhook.mockReturnValue(true);
+    Transaction.findOneAndUpdate.mockResolvedValue(transaction);
+
+    const result = await onrampService.processOnrampMoneyWebhook(body, {
+      "x-onramp-signature": "valid-signature",
+    });
+
+    expect(onrampMoneyService.verifyWebhook).toHaveBeenCalledWith(body, "valid-signature");
+    expect(Transaction.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: "tn_onramp_test",
+        provider: "onramp_money",
+        type: "payin",
+        status: { $nin: ["completed", "failed", "cancelled"] },
+        onrampWebhookEventIds: { $ne: expect.stringMatching(/^onramp:/) },
+      }),
+      {
+        $set: {
+          status: transactionStatus,
+          onrampStatus: eventId,
+          onrampPaymentStatus: paymentStatus,
+          onrampOrderId: "provider-order-id",
+          sourceAmount: "1000",
+          amount: "10.5",
+          usdcAmount: "10.5",
+          destinationAmount: "10.5",
+        },
+        $addToSet: { onrampWebhookEventIds: expect.stringMatching(/^onramp:/) },
+      },
+      { new: true, runValidators: true }
+    );
+    expect(result).toEqual({ received: true, status: transactionStatus });
+  });
+
+  test("accepts the documented flat Onramp.money callback fields", async () => {
+    const body = {
+      event: "transaction_successful",
+      orderId: "provider-order-id",
+      merchantOrderId: "tn_onramp_test",
+      status: "completed",
+      fiatAmount: 1000,
+      cryptoAmount: 11.24,
+    };
+    onrampMoneyService.verifyWebhook.mockReturnValue(true);
+    Transaction.findOneAndUpdate.mockResolvedValue({ status: "completed" });
+
+    await onrampService.processOnrampMoneyWebhook(body, {
+      "x-onramp-signature": "valid-signature",
+    });
+
+    expect(Transaction.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: "tn_onramp_test",
+        provider: "onramp_money",
+        type: "payin",
+      }),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          onrampOrderId: "provider-order-id",
+          onrampPaymentStatus: "successful",
+          status: "completed",
+        }),
+      }),
+      expect.any(Object)
+    );
+  });
+
+  test("atomically records a verified event fingerprint and ignores its replay", async () => {
+    const body = {
+      eventId: "ORDER_PROCESSING",
+      webhookData: { partnerOrderId: "tn_onramp_test", webhookId: "provider-event-1" },
+    };
+    const transaction = { status: "processing", onrampWebhookEventIds: [] };
+    onrampMoneyService.verifyWebhook.mockReturnValue(true);
+    Transaction.findOneAndUpdate.mockResolvedValueOnce(transaction).mockResolvedValueOnce(null);
+
+    const firstResult = await onrampService.processOnrampMoneyWebhook(body, {
+      "x-onramp-signature": "valid-signature",
+    });
+    const eventId = Transaction.findOneAndUpdate.mock.calls[0][0].onrampWebhookEventIds.$ne;
+    transaction.onrampWebhookEventIds = [eventId];
+    Transaction.findOne.mockResolvedValue(transaction);
+
+    const replayResult = await onrampService.processOnrampMoneyWebhook(body, {
+      "x-onramp-signature": "valid-signature",
+    });
+
+    expect(firstResult).toEqual({ received: true, status: "processing" });
+    expect(replayResult).toEqual({ received: true, duplicate: true });
+    expect(Transaction.findOneAndUpdate).toHaveBeenCalledTimes(2);
   });
 });

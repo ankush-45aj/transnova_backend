@@ -34,6 +34,11 @@ const transactionSchema = new mongoose.Schema(
     transakStatus: { type: String },
     onrampOrderId: { type: String, sparse: true, index: true },
     onrampStatus: { type: String },
+    onrampPaymentStatus: {
+      type: String,
+      enum: ["pending", "processing", "successful", "failed", "cancelled"],
+    },
+    onrampWebhookEventIds: { type: [String], default: [] },
     error: { type: mongoose.Schema.Types.Mixed },
     metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   },

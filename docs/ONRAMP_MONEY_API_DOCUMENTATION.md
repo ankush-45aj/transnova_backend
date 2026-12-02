@@ -203,7 +203,7 @@ Receives asynchronous status callbacks from Onramp.money when the user completes
 * **Path:** `/api/v1/onramp/webhooks/onramp-money`
 * **Headers:**
   - `Content-Type: application/json`
-  - `x-onramp-signature: <HMAC_SIGNATURE>` *(Verified in production via timing-safe comparison)*
+  - `x-onramp-signature: <HMAC_SIGNATURE>` *(Required and verified with timing-safe comparison in every environment)*
 
 #### Webhook Payload:
 ```json
@@ -230,8 +230,13 @@ Receives asynchronous status callbacks from Onramp.money when the user completes
 | :--- | :--- | :--- |
 | `ORDER_CREATED` | `pending` | Order recorded |
 | `FIAT_DEPOSIT_RECEIVED` | `processing` | INR received via UPI |
-| `TRADE_COMPLETED` / `ORDER_COMPLETED` | `completed` | Credits USDC; triggers off-ramp leg if part of remittance |
-| `ORDER_FAILED` / `TRADE_FAILED` | `failed` | Order aborted |
+| `TRADE_COMPLETED` / `ORDER_COMPLETED` / `transaction_successful` | `completed` | Credits USDC; triggers off-ramp leg if part of remittance |
+| `ORDER_FAILED` / `TRADE_FAILED` / `transaction_failed` | `failed` | Order aborted |
+| `ORDER_CANCELLED` / `ORDER_CANCELED` / `ORDER_EXPIRED` / `transaction_cancelled` | `cancelled` | Order cancelled or expired |
+
+#### Transaction persistence
+
+Onramp pay-in transactions store the provider order ID in `onrampOrderId`, the raw provider event in `onrampStatus`, and the normalized payment state in `onrampPaymentStatus` (`pending`, `processing`, `successful`, `failed`, or `cancelled`). The general transaction `status` maps `successful` to `completed`. Verified webhook event fingerprints are kept in `onrampWebhookEventIds` and atomically recorded with each state update to prevent concurrent replays from applying twice.
 
 #### Webhook Response (`200 OK`):
 ```json

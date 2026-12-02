@@ -18,6 +18,110 @@ const webhookStatus = {
   ORDER_EXPIRED: "cancelled",
 };
 
+const onrampWebhookPaymentStatus = {
+  ORDER_CREATED: "pending",
+  ORDER_PAYMENT_VERIFYING: "processing",
+  ORDER_PROCESSING: "processing",
+  TRADE_PROCESSING: "processing",
+  FIAT_DEPOSIT_RECEIVED: "processing",
+  ORDER_COMPLETED: "successful",
+  TRADE_COMPLETED: "successful",
+  COMPLETED: "successful",
+  SUCCESS: "successful",
+  SUCCESSFUL: "successful",
+  TRANSACTION_COMPLETED: "successful",
+  TRANSACTION_SUCCESS: "successful",
+  TRANSACTION_SUCCESSFUL: "successful",
+  PAYMENT_SUCCESS: "successful",
+  PAYMENT_SUCCESSFUL: "successful",
+  ORDER_FAILED: "failed",
+  TRADE_FAILED: "failed",
+  FAILED: "failed",
+  TRANSACTION_FAILED: "failed",
+  PAYMENT_FAILED: "failed",
+  ORDER_CANCELLED: "cancelled",
+  ORDER_CANCELED: "cancelled",
+  CANCELLED: "cancelled",
+  CANCELED: "cancelled",
+  TRANSACTION_CANCELLED: "cancelled",
+  TRANSACTION_CANCELED: "cancelled",
+  PAYMENT_CANCELLED: "cancelled",
+  PAYMENT_CANCELED: "cancelled",
+  ORDER_REFUNDED: "cancelled",
+  ORDER_EXPIRED: "cancelled",
+};
+
+const transactionStatusByPaymentStatus = {
+  pending: "pending",
+  processing: "processing",
+  successful: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+};
+
+const stableWebhookValue = (value) => {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableWebhookValue).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .filter((key) => key !== "signature")
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableWebhookValue(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
+
+const getOnrampWebhookEventId = (body, webhookData) => {
+  const providerEventId = webhookData.webhookId
+    || webhookData.notificationId
+    || body.webhookId
+    || body.notificationId
+    || body.eventUid;
+  const source = providerEventId
+    ? `id:${String(providerEventId)}`
+    : `payload:${stableWebhookValue(body)}`;
+
+  return `onramp:${crypto.createHash("sha256").update(source).digest("hex")}`;
+};
+
+const isPositiveAmount = (value) => value !== undefined
+  && value !== null
+  && String(value).trim() !== ""
+  && Number.isFinite(Number(value))
+  && Number(value) > 0;
+
+const firstString = (...values) => values.find((value) => typeof value === "string" && value.trim());
+
+const isTransnovaReference = (value) => typeof value === "string" && value.startsWith("tn_");
+
+const getOrderLookup = (body, webhookData) => {
+  const partnerReference = [
+    webhookData.partnerOrderId,
+    webhookData.reference,
+    webhookData.merchantOrderId,
+    body.partnerOrderId,
+    body.reference,
+    body.merchantOrderId,
+    webhookData.orderId,
+    body.orderId,
+  ].find(isTransnovaReference);
+
+  if (partnerReference) {
+    return { reference: partnerReference };
+  }
+
+  const providerOrderId = firstString(
+    webhookData.id,
+    webhookData.onrampOrderId,
+    body.onrampOrderId,
+    webhookData.orderId,
+    body.orderId
+  );
+  return providerOrderId ? { onrampOrderId: providerOrderId } : null;
+};
+
 class OnrampService {
   async createWidgetOrder({ userId, walletId, fiatCurrency, fiatAmount, userIp, remittanceId }) {
     const activeProvider = environment.onrampProvider || "onramp_money";
@@ -107,6 +211,7 @@ class OnrampService {
       asset: "USDC",
       amount: "0",
       status: "pending",
+      ...(activeProvider === "onramp_money" ? { onrampPaymentStatus: "pending" } : {}),
       destinationWallet: wallet._id,
       provider: activeProvider,
       sourceCurrency: fiatCurrency,
@@ -221,90 +326,108 @@ class OnrampService {
    * Process incoming Onramp.money webhook
    */
   async processOnrampMoneyWebhook(body, headers = {}) {
-    const signature = headers["x-onramp-signature"] || headers["signature"];
-    if (signature) {
-      const isValid = onrampMoneyService.verifyWebhook(body, signature);
-      if (!isValid && process.env.NODE_ENV === "production") {
-        const error = new Error("Invalid Onramp.money webhook signature.");
-        error.statusCode = 401;
-        throw error;
-      }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      const error = new Error("Invalid Onramp.money webhook payload.");
+      error.statusCode = 400;
+      throw error;
     }
 
-    const webhookData = body.webhookData || body.data || body;
-    const eventId = body.eventId || body.event || body.type || (body.status === "completed" ? "ORDER_COMPLETED" : "ORDER_PROCESSING");
-    const rawRef = webhookData?.partnerOrderId || webhookData?.orderId || body.orderId || body.reference;
+    const signature = headers["x-onramp-signature"] || headers.signature || body.signature;
+    if (!signature || !onrampMoneyService.verifyWebhook(body, signature)) {
+      const error = new Error("Missing or invalid Onramp.money webhook signature.");
+      error.statusCode = 401;
+      throw error;
+    }
 
-    // Only trust references generated by Transnova (all start with "tn_")
-    if (!rawRef || !String(rawRef).startsWith("tn_")) {
+    const nestedWebhookData = body.webhookData || body.data;
+    const webhookData = nestedWebhookData && typeof nestedWebhookData === "object" && !Array.isArray(nestedWebhookData)
+      ? nestedWebhookData
+      : body;
+    const eventType = firstString(body.eventId, body.event, body.type, webhookData.status)?.trim().toUpperCase();
+    const paymentStatus = eventType && onrampWebhookPaymentStatus[eventType];
+    if (!paymentStatus) {
+      const error = new Error("Onramp.money webhook has an unrecognized payment status.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const orderLookup = getOrderLookup(body, webhookData);
+    if (!orderLookup) {
       const error = new Error("Onramp.money webhook is missing a recognized order reference.");
       error.statusCode = 400;
       throw error;
     }
-    const reference = rawRef;
 
-    const transaction = await Transaction.findOne({
-      reference,
+    const transactionLookup = {
+      ...orderLookup,
+      provider: "onramp_money",
       type: "payin",
-    });
+    };
+    const eventId = getOnrampWebhookEventId(body, webhookData);
+    const updateFields = {
+      status: transactionStatusByPaymentStatus[paymentStatus],
+      onrampStatus: eventType,
+      onrampPaymentStatus: paymentStatus,
+    };
+    const onrampOrderId = [
+      webhookData.id,
+      webhookData.onrampOrderId,
+      webhookData.orderId,
+      body.onrampOrderId,
+      body.orderId,
+    ].find((value) => typeof value === "string" && value.trim() && !isTransnovaReference(value));
+    if (onrampOrderId) updateFields.onrampOrderId = onrampOrderId;
+    if (isPositiveAmount(webhookData.fiatAmount)) {
+      updateFields.sourceAmount = String(webhookData.fiatAmount);
+    }
+    if (isPositiveAmount(webhookData.cryptoAmount)) {
+      updateFields.amount = String(webhookData.cryptoAmount);
+      updateFields.usdcAmount = String(webhookData.cryptoAmount);
+      updateFields.destinationAmount = String(webhookData.cryptoAmount);
+    }
+
+    const transaction = await Transaction.findOneAndUpdate(
+      {
+        ...transactionLookup,
+        status: { $nin: ["completed", "failed", "cancelled"] },
+        onrampWebhookEventIds: { $ne: eventId },
+      },
+      {
+        $set: updateFields,
+        $addToSet: { onrampWebhookEventIds: eventId },
+      },
+      { new: true, runValidators: true }
+    );
 
     if (!transaction) {
-      const error = new Error(`Order reference ${reference} was not found.`);
-      error.statusCode = 404;
-      throw error;
+      const currentTransaction = await Transaction.findOne(transactionLookup);
+      if (!currentTransaction) {
+        const error = new Error("Onramp.money order was not found.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      if ((currentTransaction.onrampWebhookEventIds || []).includes(eventId)) {
+        return { received: true, duplicate: true };
+      }
+
+      return {
+        received: true,
+        ignored: true,
+        status: currentTransaction.status,
+      };
     }
 
-    const statusMap = {
-      ORDER_CREATED: "pending",
-      ORDER_PROCESSING: "processing",
-      TRADE_PROCESSING: "processing",
-      FIAT_DEPOSIT_RECEIVED: "processing",
-      ORDER_COMPLETED: "completed",
-      TRADE_COMPLETED: "completed",
-      completed: "completed",
-      ORDER_FAILED: "failed",
-      TRADE_FAILED: "failed",
-      failed: "failed",
-      ORDER_CANCELLED: "cancelled",
-    };
-
-    const status = statusMap[eventId] || "processing";
-
-    if (transaction.processedWebhookEvents && transaction.processedWebhookEvents.includes(eventId)) {
-      return { received: true, duplicate: true };
-    }
-
-    const isTerminal = ["completed", "failed", "cancelled"].includes(transaction.status);
-    if (!isTerminal) {
-      transaction.status = status;
-      transaction.onrampStatus = eventId;
-      if (webhookData.id) transaction.onrampOrderId = String(webhookData.id);
-      if (webhookData.fiatAmount) {
-        transaction.sourceAmount = String(webhookData.fiatAmount);
-      }
-      if (webhookData.cryptoAmount) {
-        transaction.amount = String(webhookData.cryptoAmount);
-        transaction.usdcAmount = String(webhookData.cryptoAmount);
-        transaction.destinationAmount = String(webhookData.cryptoAmount);
-      }
-      if (!transaction.processedWebhookEvents) {
-        transaction.processedWebhookEvents = [];
-      }
-      transaction.processedWebhookEvents.push(eventId);
-      await transaction.save();
-
-      // Trigger multi-leg remittance progression if linked
-      if (status === "completed" && transaction.remittanceId) {
-        try {
-          const remittanceService = require("../remittance/remittance.service");
-          await remittanceService.onOnrampCompleted(transaction);
-        } catch (pipelineErr) {
-          console.error("Remittance pipeline progression error:", pipelineErr.message);
-        }
+    if (paymentStatus === "successful" && transaction.remittanceId) {
+      try {
+        const remittanceService = require("../remittance/remittance.service");
+        await remittanceService.onOnrampCompleted(transaction);
+      } catch (pipelineErr) {
+        console.error("Remittance pipeline progression error:", pipelineErr.message);
       }
     }
 
-    return { received: true, status };
+    return { received: true, status: transaction.status };
   }
 
   async getUserTransaction(transactionId, userId) {

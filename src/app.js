@@ -33,7 +33,13 @@ app.use(express.json({ limit: "20kb" }));
 app.use(pinoHttp({
   logger: pino({
     level: process.env.LOG_LEVEL || "info",
-    redact: ["req.headers.authorization", "req.headers.x-razorpay-signature", "req.headers.x-crossmint-signature"],
+    redact: [
+      "req.headers.authorization",
+      "req.headers.x-razorpay-signature",
+      "req.headers.x-crossmint-signature",
+      "req.headers.x-onramp-signature",
+      "req.headers.signature",
+    ],
   }),
 }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
