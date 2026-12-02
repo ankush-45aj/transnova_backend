@@ -19,6 +19,7 @@ describe("OnrampService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    environment.onrampProvider = "transak";
     environment.transakNetwork = "polygon";
     environment.transakCircleBlockchain = "MATIC-AMOY";
     environment.transakApiKey = "test-api-key";

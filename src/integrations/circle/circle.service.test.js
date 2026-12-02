@@ -7,6 +7,7 @@ describe("Circle service SDK contract", () => {
   const client = {
     getWalletTokenBalance: jest.fn(),
     estimateTransferFee: jest.fn(),
+    createTransaction: jest.fn(),
   };
 
   beforeEach(() => {
@@ -41,6 +42,47 @@ describe("Circle service SDK contract", () => {
       destinationAddress: "0x1111111111111111111111111111111111111111",
       amount: ["1.25"],
     });
+  });
+
+  test("accepts the PR's amounts alias and sends it as the SDK's singular amount field", async () => {
+    client.estimateTransferFee.mockResolvedValue({ data: { low: {} } });
+
+    await circleService.estimateTransferFee({
+      walletId: "circle-wallet-id",
+      tokenId: "usdc-token-id",
+      destinationAddress: "0x1111111111111111111111111111111111111111",
+      amounts: ["1.25"],
+    });
+
+    expect(client.estimateTransferFee).toHaveBeenCalledWith({
+      walletId: "circle-wallet-id",
+      tokenId: "usdc-token-id",
+      destinationAddress: "0x1111111111111111111111111111111111111111",
+      amount: ["1.25"],
+    });
+  });
+
+  test("sends a transfer amount using the Circle SDK contract", async () => {
+    client.createTransaction.mockResolvedValue({ data: { id: "circle-transaction-id" } });
+
+    await circleService.executeUsdcTransfer({
+      walletId: "circle-wallet-id",
+      tokenId: "usdc-token-id",
+      destinationAddress: "0x1111111111111111111111111111111111111111",
+      amount: 1.25,
+    });
+
+    expect(client.createTransaction).toHaveBeenCalledWith(expect.objectContaining({
+      walletId: "circle-wallet-id",
+      tokenId: "usdc-token-id",
+      destinationAddress: "0x1111111111111111111111111111111111111111",
+      amount: ["1.25"],
+      fee: {
+        type: "level",
+        config: { feeLevel: "MEDIUM" },
+      },
+    }));
+    expect(client.createTransaction.mock.calls[0][0]).not.toHaveProperty("amounts");
   });
 
   test("reports an unfunded wallet as a client error", async () => {

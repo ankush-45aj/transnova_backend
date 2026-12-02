@@ -166,13 +166,22 @@ class WalletService {
     const balances = await circleService.getWalletTokenBalance(targetCircleWalletId);
 
     let usdcTokenId = null;
+    let usdcAmount = "0";
     for (const item of balances) {
       const symbol = item.token?.symbol || item.symbol;
       const id = item.token?.id || item.id;
       if (symbol === "USDC" && id) {
         usdcTokenId = id;
+        usdcAmount = item.amount || "0";
         break;
       }
+    }
+
+    try {
+      wallet.availableBalance = mongoose.Types.Decimal128.fromString(String(usdcAmount));
+      await wallet.save();
+    } catch (_saveErr) {
+      // Non-blocking cache update
     }
 
     return {

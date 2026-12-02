@@ -2,7 +2,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
 const environment = {
-  port: process.env.PORT || 5000,
+  port: process.env.PORT || 5001,
   mongoUri: process.env.MONGO_URI,
   firebaseServiceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
   clientOrigin: process.env.CLIENT_ORIGIN,
@@ -24,6 +24,14 @@ const environment = {
   transakReferrerDomain: process.env.TRANSAK_REFERRER_DOMAIN || "localhost:3000",
   transakNetwork: process.env.TRANSAK_NETWORK || "polygon",
   transakCircleBlockchain: process.env.TRANSAK_CIRCLE_BLOCKCHAIN || "MATIC-AMOY",
+  onrampProvider: process.env.ONRAMP_PROVIDER || "onramp_money",
+  onrampMoneyAppId: process.env.ONRAMP_MONEY_APP_ID, // Required in production — no silent fallback
+  onrampMoneyAppSecret: process.env.ONRAMP_MONEY_APP_SECRET || (process.env.NODE_ENV !== "production" ? "sandbox_onramp_secret" : undefined),
+  onrampMoneyBaseUrl: process.env.ONRAMP_MONEY_BASE_URL || "https://onramp.money/main/buy",
+  onrampMoneyApiBaseUrl: process.env.ONRAMP_MONEY_API_BASE_URL || "https://api-test.onramp.money",
+  onrampMoneyNetwork: process.env.ONRAMP_MONEY_NETWORK || "polygon",
+  onrampMoneyCoinCode: process.env.ONRAMP_MONEY_COIN_CODE || "usdc",
+  onrampMoneyCircleBlockchain: process.env.ONRAMP_MONEY_CIRCLE_BLOCKCHAIN || "MATIC-AMOY",
   firebaseWebApiKey: process.env.FIREBASE_WEB_API_KEY,
   razorpayKeyId: process.env.RAZORPAY_KEY_ID,
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,

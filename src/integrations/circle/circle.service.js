@@ -110,9 +110,10 @@ class CircleService {
   /**
    * Estimate transfer fee.
    */
-  async estimateTransferFee({ walletId, tokenId, destinationAddress, amount }) {
+  async estimateTransferFee({ walletId, tokenId, destinationAddress, amount, amounts }) {
     const client = getCircleClient();
-    const amountArray = Array.isArray(amount) ? amount.map(String) : [String(amount)];
+    const requestedAmount = amount ?? amounts;
+    const amountArray = Array.isArray(requestedAmount) ? requestedAmount.map(String) : [String(requestedAmount)];
     const response = await client.estimateTransferFee({
       walletId,
       tokenId,
@@ -128,13 +129,14 @@ class CircleService {
    */
   async executeUsdcTransfer({ walletId, tokenId, destinationAddress, amount }) {
     const client = getCircleClient();
+    const amountArray = Array.isArray(amount) ? amount.map(String) : [String(amount)];
     const response = await client.createTransaction({
       walletId,
       tokenId,
       destinationAddress,
-      amounts: [String(amount)],
+      amount: amountArray,
       fee: {
-        type: "LEVEL",
+        type: "level",
         config: {
           feeLevel: "MEDIUM",
         },
